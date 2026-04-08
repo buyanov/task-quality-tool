@@ -1,0 +1,381 @@
+openapi: 3.0.3
+info:
+  title: Task Quality AI API
+  version: 0.1.0
+  summary: MVP API for AI-based evaluation of business task quality
+  description: |
+    API contract for evaluating the quality of task statements in a business-oriented task tracker.
+    The API is intended for an MVP where an LLM analyzes task text and returns structured scores,
+    missing details, and an improved task brief.
+
+servers:
+  - url: https://api.example.com
+    description: Production
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: Tasks
+    description: Task metadata
+  - name: AI Reviews
+    description: AI-generated task quality reviews
+
+paths:
+  /v1/tasks/{taskId}:
+    get:
+      tags: [Tasks]
+      summary: Get a task by ID
+      operationId: getTask
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Task found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/tasks/{taskId}/ai-review:
+    get:
+      tags: [AI Reviews]
+      summary: Get latest AI review for a task
+      operationId: getLatestTaskAIReview
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Latest AI review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskAIReview'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    post:
+      tags: [AI Reviews]
+      summary: Generate or regenerate AI review for a task
+      operationId: createTaskAIReview
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskAIReviewRequest'
+      responses:
+        '200':
+          description: Existing AI review returned from cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskAIReview'
+        '201':
+          description: AI review created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskAIReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/tasks/{taskId}/ai-review/rewrite:
+    post:
+      tags: [AI Reviews]
+      summary: Generate only an improved task brief
+      operationId: rewriteTaskBrief
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RewriteTaskBriefRequest'
+      responses:
+        '200':
+          description: Improved task brief
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RewriteTaskBriefResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: Task identifier
+      schema:
+        type: string
+        minLength: 1
+      example: task_12345
+
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    Task:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - priority
+        - createdAt
+      properties:
+        id:
+          type: string
+          example: task_12345
+        title:
+          type: string
+          example: Подготовить счет и договор для клиента ООО Ромашка
+        description:
+          type: string
+          example: |
+            Нужно подготовить счет на 240 000 рублей и приложить договор.
+            Клиент ждет документы сегодня до 17:00.
+        priority:
+          $ref: '#/components/schemas/Priority'
+        deadlineAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-04-08T17:00:00+03:00'
+        assigneeId:
+          type: string
+          nullable: true
+          example: user_42
+        attachmentsCount:
+          type: integer
+          minimum: 0
+          default: 0
+          example: 2
+        moneyContext:
+          type: object
+          nullable: true
+          properties:
+            amount:
+              type: number
+              format: double
+              example: 240000
+            currency:
+              type: string
+              example: RUB
+            hasFinancialImpact:
+              type: boolean
+              example: true
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-04-08T10:15:00+03:00'
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-04-08T10:30:00+03:00'
+
+    Priority:
+      type: string
+      enum: [low, medium, high, critical]
+      example: high
+
+    AIProvider:
+      type: string
+      enum: [openai]
+      example: openai
+
+    CreateTaskAIReviewRequest:
+      type: object
+      properties:
+        forceRegenerate:
+          type: boolean
+          default: false
+          description: Ignore cached review and generate a fresh one
+        includeImprovedBrief:
+          type: boolean
+          default: true
+          description: Whether to include rewritten task brief in the response
+        provider:
+          $ref: '#/components/schemas/AIProvider'
+          default: openai
+        model:
+          type: string
+          example: gpt-5.4-nano
+
+    RewriteTaskBriefRequest:
+      type: object
+      properties:
+        provider:
+          $ref: '#/components/schemas/AIProvider'
+          default: openai
+        model:
+          type: string
+          example: gpt-5.4-mini
+        tone:
+          type: string
+          enum: [neutral, strict, business]
+          default: business
+
+    RewriteTaskBriefResponse:
+      type: object
+      required:
+        - taskId
+        - improvedBrief
+        - provider
+        - model
+        - createdAt
+      properties:
+        taskId:
+          type: string
+          example: task_12345
+        improvedBrief:
+          type: string
+          example: |
+            Подготовить и отправить клиенту ООО Ромашка счет на 240 000 RUB и приложить договор.
+            Срок: сегодня до 17:00 МСК.
+            Результат считается выполненным, если клиент получил оба документа и менеджер добавил подтверждение отправки в карточку задачи.
+        provider:
+          $ref: '#/components/schemas/AIProvider'
+        model:
+          type: string
+          example: gpt-5.4-mini
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-04-08T10:31:00+03:00'
+
+    TaskAIReview:
+      type: object
+      required:
+        - id
+        - taskId
+        - overallScore
+        - clarityScore
+        - completenessScore
+        - acceptanceCriteriaScore
+        - actionabilityScore
+        - ambiguityRisk
+        - financialRisk
+        - missingItems
+        - strengths
+        - suggestions
+        - provider
+        - model
+        - createdAt
+      properties:
+        id:
+          type: string
+          example: tair_001
+        taskId:
+          type: string
+          example: task_12345
+        overallScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 74
+        clarityScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 82
+        completenessScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 61
+        acceptanceCriteriaScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 44
+        actionabilityScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 73
+        ambiguityRisk:
+          $ref: '#/components/schemas/RiskLevel'
+        financialRisk:
+          $ref: '#/components/schemas/RiskLevel'
+        summary:
+          type: string
+          example: Постановка в целом понятна, но не хватает критериев приемки и явного ожидаемого результата.
+        missingItems:
+          type: array
+          items:
+            type: string
+          example:
+            - Нет критериев приемки
+            - Не указан ожидаемый артефакт результата
+        strengths:
+          type: array
+          items:
+            type: string
+          example:
+            - Понятна бизнес-цель
+            - Указан срочный срок
+        suggestions:
+          type: array
+          items:
+            type: string
+          example:
+            - Добавить критерии приемки
+            - Указать кто подтверждает результат
+        improvedBrief:
+          type: string
+          nullable: true
+        provider:
+          $ref: '#/components/schemas/AIProvider'
+        model:
+          type: string
+          example: gpt-5.4-nano
+        rawResponse:
+          type: object
+          additionalProperties: true
+          description: Optional raw provider response for debugging/audit
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-04-08T10:30:00+03:00'
+
+    RiskLevel:
+      type: string
+      enum: [low, medium, high]
+      example: medium
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          example: bad_request
+        message:
+          type: string
+          example: top-level validation error
