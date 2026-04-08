@@ -58,15 +58,15 @@ paths:
                     externalTaskId: jira-123
                     qualityScore: 6
                     summary: Постановка в целом понятна, но не хватает критериев приемки и явного ожидаемого результата.
-                    missingItems:
-                      - Нет критериев приемки
-                      - Не указан ожидаемый артефакт результата
-                    strengths:
-                      - Понятна бизнес-цель
-                      - Указан срочный срок
-                    suggestions:
-                      - Добавить критерии приемки
-                      - Указать кто подтверждает результат
+                    presentChecks:
+                      - clear_goal
+                      - business_context
+                      - deadline
+                    missingChecks:
+                      - expected_result
+                      - acceptance_criteria
+                      - owner
+                    suggestion: Добавь критерии приемки и явно укажи, кто подтверждает результат.
                     improvedBrief: |
                       Подготовить и отправить клиенту ООО Ромашка счет на 240 000 RUB и приложить договор.
                       Срок: сегодня до 17:00 МСК.
@@ -130,9 +130,9 @@ components:
       type: object
       required:
         - qualityScore
-        - missingItems
-        - strengths
-        - suggestions
+        - presentChecks
+        - missingChecks
+        - suggestion
         - createdAt
       properties:
         idempotencyKey:
@@ -153,27 +153,28 @@ components:
         summary:
           type: string
           example: Постановка в целом понятна, но не хватает критериев приемки и явного ожидаемого результата.
-        missingItems:
+        presentChecks:
           type: array
+          description: Criteria already present in the original task text
           items:
-            type: string
+            $ref: '#/components/schemas/QualityCheck'
           example:
-            - Нет критериев приемки
-            - Не указан ожидаемый артефакт результата
-        strengths:
+            - clear_goal
+            - business_context
+            - deadline
+        missingChecks:
           type: array
+          description: Criteria missing from the original task text
           items:
-            type: string
+            $ref: '#/components/schemas/QualityCheck'
           example:
-            - Понятна бизнес-цель
-            - Указан срочный срок
-        suggestions:
-          type: array
-          items:
-            type: string
-          example:
-            - Добавить критерии приемки
-            - Указать кто подтверждает результат
+            - expected_result
+            - acceptance_criteria
+            - owner
+        suggestion:
+          type: string
+          description: One short actionable suggestion sentence
+          example: Добавь критерии приемки и явно укажи, кто подтверждает результат.
         improvedBrief:
           type: string
           nullable: true
@@ -198,3 +199,14 @@ components:
         message:
           type: string
           example: top-level validation error
+
+    QualityCheck:
+      type: string
+      enum:
+        - clear_goal
+        - business_context
+        - expected_result
+        - acceptance_criteria
+        - owner
+        - deadline
+      example: clear_goal
