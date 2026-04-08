@@ -2,7 +2,6 @@ openapi: 3.0.3
 info:
   title: Task Quality AI API
   version: 0.4.0
-  summary: POC API for AI-based evaluation of task quality
   description: |
     Lightweight adapter-style API for task quality evaluation.
     The caller sends task payload directly in the request body.
@@ -36,7 +35,7 @@ paths:
               basic:
                 summary: Review request example
                 value:
-                  idempotencyKey: review-jira-123-v1
+                  idempotencyKey: 8b5b7f36-1a0f-4b7c-b2d0-2d3d66d8f4c1
                   externalTaskId: jira-123
                   title: Подготовить счет и договор для клиента ООО Ромашка
                   description: |
@@ -55,7 +54,7 @@ paths:
                 basic:
                   summary: Review response example
                   value:
-                    idempotencyKey: review-jira-123-v1
+                    idempotencyKey: 8b5b7f36-1a0f-4b7c-b2d0-2d3d66d8f4c1
                     externalTaskId: jira-123
                     qualityScore: 6
                     summary: Постановка в целом понятна, но не хватает критериев приемки и явного ожидаемого результата.
@@ -99,13 +98,12 @@ components:
       properties:
         idempotencyKey:
           type: string
-          minLength: 1
-          maxLength: 128
+          format: uuid
           description: |
             Optional key for safe retries and double-submit protection.
             If the same key is sent again with the same logical request payload,
             the service may return the previously generated response.
-          example: review-jira-123-v1
+          example: 8b5b7f36-1a0f-4b7c-b2d0-2d3d66d8f4c1
         externalTaskId:
           type: string
           description: Optional task identifier from external system
@@ -140,8 +138,9 @@ components:
         idempotencyKey:
           type: string
           nullable: true
+          format: uuid
           description: Idempotency key used for this response, if provided in the request
-          example: review-jira-123-v1
+          example: 8b5b7f36-1a0f-4b7c-b2d0-2d3d66d8f4c1
         externalTaskId:
           type: string
           nullable: true
