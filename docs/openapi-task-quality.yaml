@@ -1,12 +1,14 @@
 openapi: 3.0.3
 info:
   title: Task Quality AI API
-  version: 0.1.0
-  summary: MVP API for AI-based evaluation of business task quality
+  version: 0.4.0
+  summary: POC API for AI-based evaluation of task quality
   description: |
-    API contract for evaluating the quality of task statements in a business-oriented task tracker.
-    The API is intended for an MVP where an LLM analyzes task text and returns structured scores,
-    missing details, and an improved task brief.
+    Lightweight adapter-style API for task quality evaluation.
+    The caller sends task payload directly in the request body.
+    The service does not need to store tasks and can be reproduced easily in n8n
+    before being implemented as a Go service.
+    A single request returns both the quality assessment and an improved task brief.
 
 servers:
   - url: https://api.example.com
@@ -15,113 +17,66 @@ servers:
     description: Local development
 
 tags:
-  - name: Tasks
-    description: Task metadata
-  - name: AI Reviews
-    description: AI-generated task quality reviews
+  - name: Reviews
+    description: Task quality assessment with improved task brief
 
 paths:
-  /v1/tasks/{taskId}:
-    get:
-      tags: [Tasks]
-      summary: Get a task by ID
-      operationId: getTask
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-      responses:
-        '200':
-          description: Task found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Task'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /v1/tasks/{taskId}/ai-review:
-    get:
-      tags: [AI Reviews]
-      summary: Get latest AI review for a task
-      operationId: getLatestTaskAIReview
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-      responses:
-        '200':
-          description: Latest AI review
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TaskAIReview'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
+  /v1/reviews:
     post:
-      tags: [AI Reviews]
-      summary: Generate or regenerate AI review for a task
-      operationId: createTaskAIReview
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
+      tags: [Reviews]
+      summary: Analyze task quality and return structured review
+      operationId: createReview
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateTaskAIReviewRequest'
+              $ref: '#/components/schemas/CreateReviewRequest'
+            examples:
+              basic:
+                summary: Review request example
+                value:
+                  idempotencyKey: review-jira-123-v1
+                  externalTaskId: jira-123
+                  title: Подготовить счет и договор для клиента ООО Ромашка
+                  description: |
+                    Нужно подготовить счет на 240 000 рублей и приложить договор.
+                    Клиент ждет документы сегодня до 17:00.
+                  priority: high
+                  deadlineAt: '2026-04-08T17:00:00+03:00'
       responses:
         '200':
-          description: Existing AI review returned from cache
+          description: Review generated
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TaskAIReview'
-        '201':
-          description: AI review created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TaskAIReview'
+                $ref: '#/components/schemas/TaskReview'
+              examples:
+                basic:
+                  summary: Review response example
+                  value:
+                    idempotencyKey: review-jira-123-v1
+                    externalTaskId: jira-123
+                    qualityScore: 6
+                    summary: Постановка в целом понятна, но не хватает критериев приемки и явного ожидаемого результата.
+                    missingItems:
+                      - Нет критериев приемки
+                      - Не указан ожидаемый артефакт результата
+                    strengths:
+                      - Понятна бизнес-цель
+                      - Указан срочный срок
+                    suggestions:
+                      - Добавить критерии приемки
+                      - Указать кто подтверждает результат
+                    improvedBrief: |
+                      Подготовить и отправить клиенту ООО Ромашка счет на 240 000 RUB и приложить договор.
+                      Срок: сегодня до 17:00 МСК.
+                      Результат считается выполненным, если клиент получил оба документа и менеджер добавил подтверждение отправки в карточку задачи.
+                    createdAt: '2026-04-08T10:30:00+03:00'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /v1/tasks/{taskId}/ai-review/rewrite:
-    post:
-      tags: [AI Reviews]
-      summary: Generate only an improved task brief
-      operationId: rewriteTaskBrief
-      parameters:
-        - $ref: '#/components/parameters/TaskId'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RewriteTaskBriefRequest'
-      responses:
-        '200':
-          description: Improved task brief
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RewriteTaskBriefResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
 
 components:
-  parameters:
-    TaskId:
-      name: taskId
-      in: path
-      required: true
-      description: Task identifier
-      schema:
-        type: string
-        minLength: 1
-      example: task_12345
-
   responses:
     BadRequest:
       description: Invalid request
@@ -129,31 +84,39 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
-    NotFound:
-      description: Resource not found
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorResponse'
 
   schemas:
-    Task:
+    Priority:
+      type: string
+      enum: [low, medium, high, critical]
+      example: high
+
+    CreateReviewRequest:
       type: object
       required:
-        - id
         - title
         - description
-        - priority
-        - createdAt
       properties:
-        id:
+        idempotencyKey:
           type: string
-          example: task_12345
+          minLength: 1
+          maxLength: 128
+          description: |
+            Optional key for safe retries and double-submit protection.
+            If the same key is sent again with the same logical request payload,
+            the service may return the previously generated response.
+          example: review-jira-123-v1
+        externalTaskId:
+          type: string
+          description: Optional task identifier from external system
+          example: jira-123
         title:
           type: string
+          minLength: 1
           example: Подготовить счет и договор для клиента ООО Ромашка
         description:
           type: string
+          minLength: 1
           example: |
             Нужно подготовить счет на 240 000 рублей и приложить договор.
             Клиент ждет документы сегодня до 17:00.
@@ -164,163 +127,30 @@ components:
           format: date-time
           nullable: true
           example: '2026-04-08T17:00:00+03:00'
-        assigneeId:
-          type: string
-          nullable: true
-          example: user_42
-        attachmentsCount:
-          type: integer
-          minimum: 0
-          default: 0
-          example: 2
-        moneyContext:
-          type: object
-          nullable: true
-          properties:
-            amount:
-              type: number
-              format: double
-              example: 240000
-            currency:
-              type: string
-              example: RUB
-            hasFinancialImpact:
-              type: boolean
-              example: true
-        createdAt:
-          type: string
-          format: date-time
-          example: '2026-04-08T10:15:00+03:00'
-        updatedAt:
-          type: string
-          format: date-time
-          nullable: true
-          example: '2026-04-08T10:30:00+03:00'
 
-    Priority:
-      type: string
-      enum: [low, medium, high, critical]
-      example: high
-
-    AIProvider:
-      type: string
-      enum: [openai]
-      example: openai
-
-    CreateTaskAIReviewRequest:
-      type: object
-      properties:
-        forceRegenerate:
-          type: boolean
-          default: false
-          description: Ignore cached review and generate a fresh one
-        includeImprovedBrief:
-          type: boolean
-          default: true
-          description: Whether to include rewritten task brief in the response
-        provider:
-          $ref: '#/components/schemas/AIProvider'
-          default: openai
-        model:
-          type: string
-          example: gpt-5.4-nano
-
-    RewriteTaskBriefRequest:
-      type: object
-      properties:
-        provider:
-          $ref: '#/components/schemas/AIProvider'
-          default: openai
-        model:
-          type: string
-          example: gpt-5.4-mini
-        tone:
-          type: string
-          enum: [neutral, strict, business]
-          default: business
-
-    RewriteTaskBriefResponse:
+    TaskReview:
       type: object
       required:
-        - taskId
-        - improvedBrief
-        - provider
-        - model
-        - createdAt
-      properties:
-        taskId:
-          type: string
-          example: task_12345
-        improvedBrief:
-          type: string
-          example: |
-            Подготовить и отправить клиенту ООО Ромашка счет на 240 000 RUB и приложить договор.
-            Срок: сегодня до 17:00 МСК.
-            Результат считается выполненным, если клиент получил оба документа и менеджер добавил подтверждение отправки в карточку задачи.
-        provider:
-          $ref: '#/components/schemas/AIProvider'
-        model:
-          type: string
-          example: gpt-5.4-mini
-        createdAt:
-          type: string
-          format: date-time
-          example: '2026-04-08T10:31:00+03:00'
-
-    TaskAIReview:
-      type: object
-      required:
-        - id
-        - taskId
-        - overallScore
-        - clarityScore
-        - completenessScore
-        - acceptanceCriteriaScore
-        - actionabilityScore
-        - ambiguityRisk
-        - financialRisk
+        - qualityScore
         - missingItems
         - strengths
         - suggestions
-        - provider
-        - model
         - createdAt
       properties:
-        id:
+        idempotencyKey:
           type: string
-          example: tair_001
-        taskId:
+          nullable: true
+          description: Idempotency key used for this response, if provided in the request
+          example: review-jira-123-v1
+        externalTaskId:
           type: string
-          example: task_12345
-        overallScore:
+          nullable: true
+          example: jira-123
+        qualityScore:
           type: integer
           minimum: 0
-          maximum: 100
-          example: 74
-        clarityScore:
-          type: integer
-          minimum: 0
-          maximum: 100
-          example: 82
-        completenessScore:
-          type: integer
-          minimum: 0
-          maximum: 100
-          example: 61
-        acceptanceCriteriaScore:
-          type: integer
-          minimum: 0
-          maximum: 100
-          example: 44
-        actionabilityScore:
-          type: integer
-          minimum: 0
-          maximum: 100
-          example: 73
-        ambiguityRisk:
-          $ref: '#/components/schemas/RiskLevel'
-        financialRisk:
-          $ref: '#/components/schemas/RiskLevel'
+          maximum: 10
+          example: 6
         summary:
           type: string
           example: Постановка в целом понятна, но не хватает критериев приемки и явного ожидаемого результата.
@@ -348,24 +178,14 @@ components:
         improvedBrief:
           type: string
           nullable: true
-        provider:
-          $ref: '#/components/schemas/AIProvider'
-        model:
-          type: string
-          example: gpt-5.4-nano
         rawResponse:
           type: object
           additionalProperties: true
-          description: Optional raw provider response for debugging/audit
+          description: Optional raw provider response for debugging in POC mode
         createdAt:
           type: string
           format: date-time
           example: '2026-04-08T10:30:00+03:00'
-
-    RiskLevel:
-      type: string
-      enum: [low, medium, high]
-      example: medium
 
     ErrorResponse:
       type: object
